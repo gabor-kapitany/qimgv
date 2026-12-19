@@ -54,6 +54,7 @@ jobs:
       - name: Package
         run: |
           set -e
+          set -x
           PKG=qimgv-x64
           rm -rf $PKG && mkdir -p $PKG/plugins
           cp build/qimgv/qimgv.exe $PKG/
@@ -63,10 +64,16 @@ jobs:
 
           # Qt runtime + plugins
           DEPLOY=$(command -v windeployqt6 || command -v windeployqt-qt6 || echo /ucrt64/share/qt6/bin/windeployqt.exe)
-          "$DEPLOY" --release --no-compiler-runtime --dir $PKG $PKG/qimgv.exe
+          echo "windeployqt: $DEPLOY"
+          "$DEPLOY" --release --no-compiler-runtime --dir $PKG $PKG/qimgv.exe || echo "windeployqt exit code $?"
+          # extra image format plugins (kimageformats: avif, jxl, heif, ...)
+          PLUGINS=$(qtpaths6 --query QT_INSTALL_PLUGINS 2>/dev/null || qtpaths-qt6 --query QT_INSTALL_PLUGINS 2>/dev/null || echo /ucrt64/share/qt6/plugins)
+          PLUGINS=$(cygpath -u "$PLUGINS")
+          echo "plugins: $PLUGINS"
           mkdir -p $PKG/imageformats
-          for f in /ucrt64/share/qt6/plugins/imageformats/*.dll; do
-            [ -e "$PKG/imageformats/$(basename $f)" ] || cp "$f" $PKG/imageformats/
+          for f in "$PLUGINS"/imageformats/*.dll; do
+            [ -e "$f" ] || continue
+            [ -e "$PKG/imageformats/$(basename "$f")" ] || cp "$f" $PKG/imageformats/
           done
 
           # every MSYS2 dll that anything in the package needs
