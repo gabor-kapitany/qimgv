@@ -25,12 +25,13 @@ VideoPlayerMpv::VideoPlayerMpv(QWidget *parent) : VideoPlayer(parent) {
     connect(m_mpv, SIGNAL(positionChanged(int)), this, SIGNAL(positionChanged(int)));
     connect(m_mpv, SIGNAL(videoPaused(bool)), this, SIGNAL(videoPaused(bool)));
     connect(m_mpv, SIGNAL(playbackFinished()), this, SIGNAL(playbackFinished()));
+    connect(m_mpv, SIGNAL(frameReady()), this, SIGNAL(frameReady()));
 }
 
 bool VideoPlayerMpv::showVideo(QString file) {
     if(file.isEmpty())
         return false;
-    m_mpv->command(QStringList() << "loadfile" << file);
+    m_mpv->loadFile(file);
     setPaused(false);
     return true;
 }

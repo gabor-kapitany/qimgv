@@ -1,5 +1,6 @@
 #include "mpvwidget.h"
 #include <stdexcept>
+#include <QOpenGLFunctions>
 
 static void wakeup(void *ctx) {
     QMetaObject::invokeMethod((MpvWidget*)ctx, "on_mpv_events", Qt::QueuedConnection);
@@ -40,6 +41,13 @@ MpvWidget::MpvWidget(QWidget *parent, Qt::WindowFlags f)
     // Unmute
     setMuted(false);
 
+    // the widget's own framebuffer keeps its contents between repaints,
+    // which is what lets us hold the previous picture
+    setUpdateBehavior(QOpenGLWidget::PartialUpdate);
+    holdTimeout.setSingleShot(true);
+    holdTimeout.setInterval(1500);
+    connect(&holdTimeout, &QTimer::timeout, this, &MpvWidget::releaseHeldFrame);
+
     mpv_observe_property(mpv, 0, "duration", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "pause", MPV_FORMAT_FLAG);
@@ -48,6 +56,7 @@ MpvWidget::MpvWidget(QWidget *parent, Qt::WindowFlags f)
 
 MpvWidget::~MpvWidget() {
     makeCurrent();
+    renderFbo.reset();
     if (mpv_gl)
         mpv_render_context_free(mpv_gl);
     mpv_terminate_destroy(mpv);
@@ -83,7 +92,28 @@ void MpvWidget::initializeGL() {
 }
 
 void MpvWidget::paintGL() {
-    mpv_opengl_fbo mpfbo{static_cast<int>(defaultFramebufferObject()), width(), height(), 0};
+    QSize size(width(), height());
+    if(size.isEmpty())
+        return;
+    // While a new file loads, mpv still has to render (it waits for it), but
+    // the result (black, or a stale frame) goes to an offscreen buffer, so the
+    // widget keeps showing the previous picture (PartialUpdate preserves it).
+    uint64_t flags = mpv_render_context_update(mpv_gl);
+    bool justReleased = false;
+    if(waitingFirstFrame && loadRestarted && (flags & MPV_RENDER_UPDATE_FRAME)) {
+        // first frame of the new file: show it
+        waitingFirstFrame = false;
+        holdFrame = false;
+        holdTimeout.stop();
+        justReleased = true;
+    }
+    GLuint target = defaultFramebufferObject();
+    if(holdFrame) {
+        if(!renderFbo || renderFbo->size() != size)
+            renderFbo.reset(new QOpenGLFramebufferObject(size));
+        target = renderFbo->handle();
+    }
+    mpv_opengl_fbo mpfbo{static_cast<int>(target), size.width(), size.height(), 0};
     int flip_y{1};
 
     mpv_render_param params[] = {
@@ -94,6 +124,28 @@ void MpvWidget::paintGL() {
     // See render_gl.h on what OpenGL environment mpv expects, and
     // other API details.
     mpv_render_context_render(mpv_gl, params);
+    if(holdFrame)
+        context()->functions()->glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
+    if(justReleased)
+        QMetaObject::invokeMethod(this, "frameReady", Qt::QueuedConnection);
+}
+
+void MpvWidget::loadFile(const QString &file) {
+    // hold only if there is a picture on screen to hold
+    holdFrame = isVisible();
+    waitingFirstFrame = true;
+    loadRestarted = false;
+    holdTimeout.start();
+    command(QStringList() << "loadfile" << file);
+}
+
+void MpvWidget::releaseHeldFrame() {
+    if(!waitingFirstFrame && !holdFrame)
+        return;
+    waitingFirstFrame = false;
+    holdFrame = false;
+    update();
+    emit frameReady();
 }
 
 void MpvWidget::on_mpv_events() {
@@ -127,6 +179,17 @@ void MpvWidget::handle_mpv_event(mpv_event *event) {
             int mode = *reinterpret_cast<int*>(prop->data);
             emit videoPaused(mode == 1);
         }
+        break;
+    }
+    case MPV_EVENT_PLAYBACK_RESTART:
+        // the new file is playing; its first frame gets shown on the next
+        // repaint that brings a new frame
+        loadRestarted = true;
+        break;
+    case MPV_EVENT_END_FILE: {
+        mpv_event_end_file *ef = reinterpret_cast<mpv_event_end_file*>(event->data);
+        if(ef && ef->reason == MPV_END_FILE_REASON_ERROR)
+            releaseHeldFrame(); // the new file failed; don't wait for it
         break;
     }
     default: ;

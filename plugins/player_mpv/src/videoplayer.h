@@ -28,6 +28,8 @@ signals:
     void positionChanged(int value);
     void videoPaused(bool);
     void playbackFinished();
+    // a newly opened video is showing its first frame (added last to keep signal order)
+    void frameReady();
 
 public slots:
     virtual void show();

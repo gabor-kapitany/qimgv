@@ -1,4 +1,6 @@
 #pragma once
+#include <QLabel>
+#include <QTimer>
 
 #include "gui/customwidgets/floatingwidgetcontainer.h"
 #include <QVBoxLayout>
@@ -37,6 +39,11 @@ public:
 
 private:
     QVBoxLayout layout;
+    // snapshot of the previous image, shown over the video player until
+    // the video's first frame is ready (avoids a black flash)
+    QLabel *switchCover = nullptr;
+    QTimer switchCoverTimer;
+    void showSwitchCover(const QPixmap &snapshot);
     std::unique_ptr<ImageViewerV2> imageViewer;
     std::unique_ptr<VideoPlayerInitProxy> videoPlayer;
     std::unique_ptr<ContextMenu> contextMenu;
@@ -61,6 +68,7 @@ private:
     bool eventFilter(QObject *object, QEvent *event);
 
 private slots:
+    void hideSwitchCover();
     void onScaleChanged(qreal);
     void onVideoPlaybackFinished();
     void onAnimationPlaybackFinished();

@@ -13,6 +13,7 @@
 #include <ctime>
 #include <QSurfaceFormat>
 #include <QTimer>
+#include <memory>
 
 class MpvWidget Q_DECL_FINAL: public QOpenGLWidget {
     Q_OBJECT
@@ -33,6 +34,9 @@ public:
     int height() const {
         return static_cast<int>(QOpenGLWidget::height() * this->devicePixelRatioF());
     }
+    // Like the "loadfile" command, but the current picture stays on screen
+    // until the new file's first frame is ready (no black flash in between).
+    void loadFile(const QString &file);
     void setMuted(bool mode);
     void setRepeat(bool mode);
     bool muted();
@@ -44,6 +48,8 @@ signals:
     void positionChanged(int value);
     void videoPaused(bool);
     void playbackFinished();
+    // first frame of a file opened with loadFile() is on screen
+    void frameReady();
 
 protected:
     void initializeGL() override;
@@ -52,11 +58,20 @@ protected:
 private slots:
     void on_mpv_events();
     void maybeUpdate();
+    void releaseHeldFrame();
 
 private:
     void handle_mpv_event(mpv_event *event);
     static void on_update(void *ctx);
 
     mpv_handle *mpv;
-    mpv_render_context *mpv_gl;
+    mpv_render_context *mpv_gl = nullptr;
+
+    // mpv renders into this; it is copied to the screen unless we are
+    // holding the previous picture while the next file loads
+    std::unique_ptr<QOpenGLFramebufferObject> renderFbo;
+    bool holdFrame = false;   // keep showing the previous picture
+    bool waitingFirstFrame = false; // frameReady() not sent yet for the current file
+    bool loadRestarted = false; // mpv reported the new file is playing
+    QTimer holdTimeout;       // never hold longer than this
 };

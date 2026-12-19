@@ -86,6 +86,8 @@ inline bool VideoPlayerInitProxy::initPlayer() {
     connect(player.get(), SIGNAL(positionChanged(int)), this, SIGNAL(positionChanged(int)));
     connect(player.get(), SIGNAL(videoPaused(bool)),    this, SIGNAL(videoPaused(bool)));
     connect(player.get(), SIGNAL(playbackFinished()),   this, SIGNAL(playbackFinished()));
+    // newer plugins only; with an old plugin this just doesn't connect
+    connect(player.get(), SIGNAL(frameReady()),         this, SIGNAL(frameReady()));
 
     if(eventFilterObj)
         player.get()->installEventFilter(eventFilterObj);

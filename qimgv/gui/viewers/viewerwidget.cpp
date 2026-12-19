@@ -51,6 +51,10 @@ ViewerWidget::ViewerWidget(QWidget *parent)
     clickZoneOverlay = new ClickZoneOverlay(this);
 
     connect(videoPlayer.get(), &VideoPlayer::playbackFinished, this, &ViewerWidget::onVideoPlaybackFinished);
+    connect(videoPlayer.get(), &VideoPlayer::frameReady, this, &ViewerWidget::hideSwitchCover);
+    switchCoverTimer.setSingleShot(true);
+    switchCoverTimer.setInterval(1500); // in case the video never shows a frame
+    connect(&switchCoverTimer, &QTimer::timeout, this, &ViewerWidget::hideSwitchCover);
 
     connect(videoControls, &VideoControlsProxyWrapper::seekBackward,  this, &ViewerWidget::seekBackward);
     connect(videoControls, &VideoControlsProxyWrapper::seekForward, this, &ViewerWidget::seekForward);
@@ -212,6 +216,7 @@ bool ViewerWidget::interactionEnabled() {
 bool ViewerWidget::showImage(std::unique_ptr<QPixmap> pixmap) {
     if(!pixmap)
         return false;
+    hideSwitchCover();
     stopPlayback();
     videoControls->hide();
     enableImageViewer();
@@ -223,6 +228,7 @@ bool ViewerWidget::showImage(std::unique_ptr<QPixmap> pixmap) {
 bool ViewerWidget::showAnimation(std::shared_ptr<QMovie> movie) {
     if(!movie)
         return false;
+    hideSwitchCover();
     stopPlayback();
     enableImageViewer();
     imageViewer->showAnimation(movie);
@@ -231,11 +237,37 @@ bool ViewerWidget::showAnimation(std::shared_ptr<QMovie> movie) {
 }
 
 bool ViewerWidget::showVideo(QString file) {
+    // switching from an image: keep it on screen until the video has a frame
+    if(currentWidget == IMAGEVIEWER && imageViewer->isVisible() && imageViewer->isDisplaying())
+        showSwitchCover(imageViewer->grab());
     stopPlayback();
     enableVideoPlayer();
     videoPlayer->showVideo(file);
     hideCursorTimed(false);
     return true;
+}
+
+void ViewerWidget::showSwitchCover(const QPixmap &snapshot) {
+    if(snapshot.isNull())
+        return;
+    if(!switchCover) {
+        switchCover = new QLabel(this);
+        switchCover->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+        switchCover->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    }
+    switchCover->setPixmap(snapshot);
+    switchCover->setGeometry(imageViewer->geometry());
+    switchCover->show();
+    switchCover->raise();
+    switchCoverTimer.start();
+}
+
+void ViewerWidget::hideSwitchCover() {
+    switchCoverTimer.stop();
+    if(!switchCover || !switchCover->isVisible())
+        return;
+    switchCover->hide();
+    switchCover->clear();
 }
 
 void ViewerWidget::stopPlayback() {
@@ -276,6 +308,7 @@ void ViewerWidget::onScalingFinished(std::unique_ptr<QPixmap> scaled) {
 }
 
 void ViewerWidget::closeImage() {
+    hideSwitchCover();
     imageViewer->closeImage();
     videoPlayer->stop();
     showCursor();
