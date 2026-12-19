@@ -1,4 +1,5 @@
 #include "documentinfo.h"
+#include "components/archive/archivemanager.h"
 
 DocumentInfo::DocumentInfo(QString path)
     : mDocumentType(DocumentType::NONE),
@@ -6,6 +7,9 @@ DocumentInfo::DocumentInfo(QString path)
       mFormat(""),
       exifLoaded(false)
 {
+    // file inside an archive that may not be unpacked yet (blocks until it is)
+    if(auto archives = ArchiveManager::instance())
+        archives->ensureExtracted(path);
     fileInfo.setFile(path);
     if(!fileInfo.isFile()) {
         qDebug() << "FileInfo: cannot open: " << path;

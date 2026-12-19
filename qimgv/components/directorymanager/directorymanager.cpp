@@ -126,7 +126,12 @@ bool DirectoryManager::setDirectory(QString dirPath) {
     loadEntryList(dirPath, false);
     sortEntryLists();
     emit loaded(dirPath);
-    startFileWatcher(dirPath);
+    // unpacked archives are read-only and filled by ArchiveManager;
+    // a watcher would only see its temporary files
+    if(ArchiveManager::isExtractPath(dirPath))
+        stopFileWatcher();
+    else
+        startFileWatcher(dirPath);
     return true;
 }
 
@@ -309,9 +314,30 @@ bool DirectoryManager::containsDir(QString dirPath) const {
 // ##############################################################
 // ###################### PRIVATE METHODS #######################
 // ##############################################################
+// archive timestamps are plain seconds; FSEntry wants filesystem clock time
+static std::filesystem::file_time_type toFileTime(qint64 secs) {
+    using namespace std::chrono;
+    auto sys = system_clock::from_time_t(static_cast<time_t>(secs));
+    return std::filesystem::file_time_type::clock::now() +
+           duration_cast<std::filesystem::file_time_type::duration>(sys - system_clock::now());
+}
+
 void DirectoryManager::loadEntryList(QString directoryPath, bool recursive) {
     dirEntryVec.clear();
     fileEntryVec.clear();
+    // inside an unpacked archive: list from the archive's table of contents,
+    // so files show up before they are unpacked
+    auto archives = ArchiveManager::instance();
+    QList<ArchiveEntry> archiveDirs, archiveFiles;
+    if(archives && ArchiveManager::isExtractPath(directoryPath) &&
+       archives->listDirectory(directoryPath, recursive, archiveDirs, archiveFiles))
+    {
+        for(const auto &e : archiveDirs)
+            dirEntryVec.emplace_back(e.path, e.name, true);
+        for(const auto &e : archiveFiles)
+            fileEntryVec.emplace_back(e.path, e.name, static_cast<std::uintmax_t>(e.size), toFileTime(e.mtime), false);
+        return;
+    }
     if(recursive) { // load files only
         addEntriesFromDirectoryRecursive(fileEntryVec, directoryPath);
     } else { // load dirs & files

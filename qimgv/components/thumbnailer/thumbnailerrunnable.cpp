@@ -1,4 +1,5 @@
 #include "thumbnailerrunnable.h"
+#include "components/archive/archivemanager.h"
 
 ThumbnailerRunnable::ThumbnailerRunnable(ThumbnailCache* _cache, QString _path, int _size, bool _crop, bool _force) :
     path(_path),
@@ -24,10 +25,21 @@ QString ThumbnailerRunnable::generateIdString(QString path, int size, bool crop)
 }
 
 std::shared_ptr<Thumbnail> ThumbnailerRunnable::generate(ThumbnailCache* cache, QString path, int size, bool crop, bool force) {
-    DocumentInfo imgInfo(path);
     QString thumbnailId = generateIdString(path, size, crop);
     std::unique_ptr<QImage> image;
 
+    // file inside an archive, not unpacked yet: a cached thumbnail
+    // (from an earlier visit) is enough, no need to unpack it now
+    auto archives = ArchiveManager::instance();
+    if(!force && cache && archives && archives->isPending(path)) {
+        qint64 mtime = archives->listedMTime(path);
+        image.reset(cache->readThumbnail(thumbnailId));
+        if(image && image->text("lastModified") == QString::number(mtime * 1000))
+            return makeThumbnail(std::move(image), QFileInfo(path).fileName(), size);
+        image.reset(nullptr);
+    }
+
+    DocumentInfo imgInfo(path);
     QString time = QString::number(imgInfo.lastModified().toMSecsSinceEpoch());
 
     if(!force && cache) {
@@ -68,6 +80,10 @@ std::shared_ptr<Thumbnail> ThumbnailerRunnable::generate(ThumbnailCache* cache, 
                 cache->saveThumbnail(image.get(), thumbnailId);
         }
     }
+    return makeThumbnail(std::move(image), imgInfo.fileName(), size);
+}
+
+std::shared_ptr<Thumbnail> ThumbnailerRunnable::makeThumbnail(std::unique_ptr<QImage> image, QString fileName, int size) {
     auto && tmpPixmap = new QPixmap(image->size());
     *tmpPixmap = QPixmap::fromImage(*image);
     tmpPixmap->setDevicePixelRatio(qApp->devicePixelRatio());
@@ -83,7 +99,7 @@ std::shared_ptr<Thumbnail> ThumbnailerRunnable::generate(ThumbnailCache* cache, 
                 image->text("label");
     }
     std::shared_ptr<QPixmap> pixmapPtr(tmpPixmap);
-    std::shared_ptr<Thumbnail> thumbnail(new Thumbnail(imgInfo.fileName(), label, size, pixmapPtr));
+    std::shared_ptr<Thumbnail> thumbnail(new Thumbnail(fileName, label, size, pixmapPtr));
     return thumbnail;
 }
 

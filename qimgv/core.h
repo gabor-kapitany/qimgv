@@ -78,7 +78,6 @@ private:
     // directory path as the user should see it (archive.zip/... instead of the temp folder)
     QString displayDirectoryPath(QString path) const;
     QString navigationDir(QString path) const;
-    QString skipWrapperDirs(QString path) const;
     // shows an error and returns false if any of the paths is inside an archive
     bool checkNotInArchive(const QList<QString> &paths);
 
@@ -111,6 +110,7 @@ private:
     void doInteractiveMove(QString path, QString destDirectory, DialogResult &overwriteAllFiles);
 
 private slots:
+    void onArchiveExtractionFailed(QString archivePath, QString error);
     void readSettings();
     void nextImage();
     void prevImage();

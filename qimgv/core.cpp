@@ -76,6 +76,7 @@ void Core::initComponents() {
 }
 
 void Core::connectComponents() {
+    connect(&archives, &ArchiveManager::extractionFailed, this, &Core::onArchiveExtractionFailed);
     thumbPanelPresenter.setView(mw->getThumbnailPanel());
     connect(&thumbPanelPresenter, &DirectoryPresenter::fileActivated,
             this, &Core::onDirectoryViewFileActivated);
@@ -1239,9 +1240,11 @@ bool Core::loadPath(QString path) {
     stopSlideshow();
     state.delayModel = false;
     QFileInfo fileInfo(path);
+    // inside an archive a file may not be unpacked yet
+    bool isFile = fileInfo.isFile() || archives.isListedFile(path);
     if(fileInfo.isDir()) {
         state.directoryPath = QDir(path).absolutePath();
-    } else if(fileInfo.isFile()) {
+    } else if(isFile) {
         state.directoryPath = fileInfo.absolutePath();
         if(model->directoryPath() != state.directoryPath)
             state.delayModel = true;
@@ -1254,7 +1257,7 @@ bool Core::loadPath(QString path) {
         return false;
 
     // load file / folderview
-    if(fileInfo.isFile()) {
+    if(isFile) {
         int index = model->indexOfFile(fileInfo.absoluteFilePath());
         // DirectoryManager only checks file extensions via regex (performance reasons)
         // But in this case we force check mimetype
@@ -1287,7 +1290,7 @@ bool Core::setDirectory(QString path) {
             mw->showError(error);
             return false;
         }
-        path = skipWrapperDirs(root);
+        path = archives.skipWrapperDirs(root);
     }
     if(model->directoryPath() != path) {
         this->reset();
@@ -1304,18 +1307,9 @@ bool Core::setDirectory(QString path) {
 
 // ---------------------------------------------------------------- archives
 
-// archives often contain a single folder with everything inside;
-// open that folder right away instead of showing it alone
-static bool isWrapperDir(const QString &path) {
-    QDir dir(path);
-    return dir.entryList(QDir::Files | QDir::NoDotAndDotDot).isEmpty() &&
-           dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot).count() == 1;
-}
-
-QString Core::skipWrapperDirs(QString path) const {
-    while(isWrapperDir(path))
-        path = path + "/" + QDir(path).entryList(QDir::Dirs | QDir::NoDotAndDotDot).first();
-    return path;
+void Core::onArchiveExtractionFailed(QString archivePath, QString error) {
+    if(archives.archivePathFor(model->directoryPath()) == archivePath)
+        mw->showError(error);
 }
 
 bool Core::openArchive(QString archivePath) {
@@ -1324,10 +1318,8 @@ bool Core::openArchive(QString archivePath) {
         return false;
     state.delayModel = false;
     state.directoryPath = model->directoryPath();
-    if(mw->currentViewMode() == MODE_DOCUMENT && model->fileCount()) {
-        mw->enableDocumentView();
-        return loadFileIndex(0, false, settings->usePreloader());
-    }
+    if(mw->currentViewMode() == MODE_DOCUMENT && model->fileCount())
+        return loadFileIndex(0, true, settings->usePreloader());
     mw->enableFolderView();
     return true;
 }
@@ -1349,7 +1341,7 @@ QString Core::navigationDir(QString path) const {
     QString dir = path;
     while(dir != root) {
         QString parent = QFileInfo(dir).absolutePath();
-        if(!isWrapperDir(parent))
+        if(!archives.isWrapperDir(parent))
             return path;
         dir = parent;
     }
@@ -1373,6 +1365,9 @@ bool Core::loadFileIndex(int index, bool async, bool preload) {
     if(entry.path.isEmpty())
         return false;
     state.currentFilePath = entry.path;
+    // not unpacked yet: load in the background instead of freezing the window
+    if(archives.isPending(entry.path))
+        async = true;
     model->unloadExcept(entry.path, preload);
     model->load(entry.path, async);
     if(preload) {
