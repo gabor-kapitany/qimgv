@@ -54,7 +54,6 @@ jobs:
       - name: Package
         run: |
           set -e
-          set -x
           PKG=qimgv-x64
           rm -rf $PKG && mkdir -p $PKG/plugins
           cp build/qimgv/qimgv.exe $PKG/
@@ -73,7 +72,7 @@ jobs:
           mkdir -p $PKG/imageformats
           for f in "$PLUGINS"/imageformats/*.dll; do
             [ -e "$f" ] || continue
-            [ -e "$PKG/imageformats/$(basename "$f")" ] || cp "$f" $PKG/imageformats/
+            if [ ! -e "$PKG/imageformats/$(basename "$f")" ]; then cp "$f" $PKG/imageformats/; fi
           done
 
           # every MSYS2 dll that anything in the package needs
@@ -81,7 +80,7 @@ jobs:
             find $PKG -name '*.exe' -o -name '*.dll' | while read f; do
               ldd "$f" | grep -i '/ucrt64/bin/' | awk '{print $3}'
             done | sort -u | while read dll; do
-              [ -e "$PKG/$(basename $dll)" ] || cp "$dll" $PKG/
+              if [ ! -e "$PKG/$(basename $dll)" ]; then cp "$dll" $PKG/; fi
             done
           done
 
