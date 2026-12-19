@@ -1,4 +1,5 @@
 ﻿#include "directorypresenter.h"
+#include "components/archive/archivemanager.h"
 
 DirectoryPresenter::DirectoryPresenter(QObject *parent) : QObject(parent), mShowDirs(false) {
     connect(&thumbnailer, &Thumbnailer::thumbnailReady, this, &DirectoryPresenter::onThumbnailReady);
@@ -202,8 +203,9 @@ void DirectoryPresenter::generateThumbnails(QList<int> indexes, int size, bool c
 
             ImageLib::recolor(*pixmap, settings->colorScheme().icons);
 
+            bool isArchive = ArchiveManager::isArchive(model->dirPathAt(i));
             std::shared_ptr<Thumbnail> thumb(new Thumbnail(model->dirNameAt(i),
-                                                           "Folder",
+                                                           isArchive ? "Archive" : "Folder",
                                                            size,
                                                            std::shared_ptr<QPixmap>(pixmap)));
             // ^----------------------------------------------------------------
@@ -271,6 +273,9 @@ void DirectoryPresenter::onDroppedInto(const QMimeData *data, QObject *source, i
     QString destDir;
     if(showDirs() && targetIndex < model->dirCount())
        destDir = model->dirPathAt(targetIndex);
+    // archives are read-only
+    if(ArchiveManager::isArchive(destDir))
+        return;
     if(destDir.isEmpty()) // fallback to the current dir
         destDir = model->directoryPath();
     pathList.removeAll(destDir); // remove target dir from source list

@@ -35,6 +35,8 @@ wget --progress=dot:mega -O $BUILD_DIR/msys2-dll-deps.txt https://raw.githubuser
 echo "INSTALLING MSYS2 BUILD DEPS"
 MSYS_DEPS=$(cat $BUILD_DIR/msys2-build-deps.txt | sed 's/\n/ /')
 pacman -S $MSYS_DEPS --noconfirm --needed
+# archive (zip/rar/7z/cbz) browsing
+pacman -S mingw-w64-x86_64-libarchive --noconfirm --needed
 
 # ------------------------------------------------------------------------------
 echo "GETTING Qt"
@@ -91,6 +93,7 @@ cmake -S $SRC_DIR -B $BUILD_DIR -G Ninja \
     -DOpenCV_DIR=$OPENCV_DIR \
     -DOPENCV_SUPPORT=ON \
     -DVIDEO_SUPPORT=ON \
+    -DARCHIVE_SUPPORT=ON \
     -DMPV_DIR=$MPV_DIR \
     -DCMAKE_CXX_FLAGS="$CFL" -DCMAKE_EXE_LINKER_FLAGS="$LDFL"
 ninja -C $BUILD_DIR
@@ -188,6 +191,10 @@ cp platforms/qwindows.dll $PACKAGE_DIR/platforms
 MSYS_DLLS=$(cat $BUILD_DIR/msys2-dll-deps.txt | sed 's/\n/ /')
 cd $MSYS_DIR/bin
 cp $MSYS_DLLS $PACKAGE_DIR
+# plus anything else qimgv.exe needs from msys2 (libarchive and its compression libs)
+ldd $PACKAGE_DIR/qimgv.exe | grep -i "/mingw64/bin/" | awk '{print $3}' | while read dll; do
+    cp -n "$dll" $PACKAGE_DIR
+done
 
 # 4 - copy imageformats
 cp $EXT_DIR/qt-jpegxl-image-plugin/build/bin/imageformats/libqjpegxl5.dll $PACKAGE_DIR/imageformats

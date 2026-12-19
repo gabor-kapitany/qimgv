@@ -287,6 +287,10 @@ void FolderView::setDirectoryPath(QString path) {
     }
 #endif
     ui->pathLabel->setText(path);
+    // not a real folder (inside an archive): leave the filesystem tree alone,
+    // otherwise QFileSystemModel adds a bogus node for it
+    if(!QFileInfo(path).isDir())
+        return;
 
     if(ui->dirTreeView->currentIndex().data() == path)
         return;

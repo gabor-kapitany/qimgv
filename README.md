@@ -30,6 +30,8 @@ Main window & panel        |  Folder view   |  Settings window
 
 - Folder view mode
 
+- Browse archives (zip, cbz, rar, cbr, 7z, tar) like folders. Needs libarchive (`-DARCHIVE_SUPPORT=ON`, the default). Archive contents are unpacked to the cache folder while open and are read-only
+
 - Ability to run shell scripts
 
 ## Default control scheme:

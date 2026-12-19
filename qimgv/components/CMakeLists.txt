@@ -22,6 +22,8 @@ target_sources(qimgv PRIVATE
 
     directorymanager/directorymanager.cpp
 
+    archive/archivemanager.cpp
+
     directorymanager/watchers/directorywatcher.cpp
     directorymanager/watchers/dummywatcher.cpp
     directorymanager/watchers/watcherevent.cpp

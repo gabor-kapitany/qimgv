@@ -12,6 +12,7 @@
 #include "settings.h"
 #include "components/directorymodel.h"
 #include "components/directorypresenter.h"
+#include "components/archive/archivemanager.h"
 #include "components/scriptmanager/scriptmanager.h"
 #include "gui/mainwindow.h"
 #include "utils/randomizer.h"
@@ -70,6 +71,16 @@ private:
     void rotateByDegrees(int degrees);
     void reset();
     bool setDirectory(QString path);
+
+    // archives (zip etc.) are unpacked to a temp folder and browsed like a folder
+    ArchiveManager archives;
+    bool openArchive(QString archivePath);
+    // directory path as the user should see it (archive.zip/... instead of the temp folder)
+    QString displayDirectoryPath(QString path) const;
+    QString navigationDir(QString path) const;
+    QString skipWrapperDirs(QString path) const;
+    // shows an error and returns false if any of the paths is inside an archive
+    bool checkNotInArchive(const QList<QString> &paths);
 
     QDrag *mDrag;
     QMimeData *getMimeDataForImage(std::shared_ptr<Image> img, MimeDataTarget target);

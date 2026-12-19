@@ -348,7 +348,7 @@ void Core::close() {
 
 void Core::removePermanent() {
     auto paths = currentSelection();
-    if(!paths.count())
+    if(!paths.count() || !checkNotInArchive(paths))
         return;
     if(settings->confirmDelete()) {
         QString msg;
@@ -363,7 +363,7 @@ void Core::removePermanent() {
     int successCount = 0;
     for(auto path : paths) {
         QFileInfo fi(path);
-        if(fi.isDir())
+        if(fi.isDir() || model->containsDir(path)) // archives are listed as dirs
             model->removeDir(path, false, true, result);
         else
             result = removeFile(path, false);
@@ -382,7 +382,7 @@ void Core::removePermanent() {
 
 void Core::moveToTrash() {
     auto paths = currentSelection();
-    if(!paths.count())
+    if(!paths.count() || !checkNotInArchive(paths))
         return;
     if(settings->confirmTrash()) {
         QString msg;
@@ -637,6 +637,8 @@ void Core::setFoldersDisplay(bool mode) {
 void Core::renameCurrentSelection(QString newName) {
     if(!model->fileCount() || newName.isEmpty() || selectedPath().isEmpty())
         return;
+    if(!checkNotInArchive({ selectedPath() }))
+        return;
     FileOpResult result;
     model->renameEntry(selectedPath(), newName, false, result);
     if(result == FileOpResult::DESTINATION_DIR_EXISTS) {
@@ -725,6 +727,15 @@ void Core::showOpenDialog() {
 void Core::showInDirectory() {
     if(!model)
         return;
+    if(archives.isInsideArchive(model->directoryPath())) {
+        QString archivePath = archives.archivePathFor(model->directoryPath());
+#ifdef __WIN32
+        QProcess::startDetached("explorer", { "/select,", QDir::toNativeSeparators(archivePath) });
+#else
+        QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(archivePath).absolutePath()));
+#endif
+        return;
+    }
     if(selectedPath().isEmpty()) {
         QDesktopServices::openUrl(QUrl::fromLocalFile(model->directoryPath()));
         return;
@@ -758,6 +769,8 @@ void Core::showInDirectory() {
 }
 
 void Core::interactiveCopy(QList<QString> paths, QString destDirectory) {
+    if(!checkNotInArchive({ destDirectory }) || ArchiveManager::isArchive(destDirectory))
+        return;
     DialogResult overwriteFiles;
     for(auto path : paths) {
         doInteractiveCopy(path, destDirectory, overwriteFiles);
@@ -826,6 +839,8 @@ void Core::doInteractiveCopy(QString path, QString destDirectory, DialogResult &
 // -----------------------------------------------------------------------------------
 
 void Core::interactiveMove(QList<QString> paths, QString destDirectory) {
+    if(!checkNotInArchive(paths + QList<QString>{ destDirectory }) || ArchiveManager::isArchive(destDirectory))
+        return;
     DialogResult overwriteFiles;
     for(auto path : paths) {
         doInteractiveMove(path, destDirectory, overwriteFiles);
@@ -905,7 +920,7 @@ void Core::movePathsTo(QList<QString> paths, QString destDirectory) {
 }
 
 void Core::moveCurrentFile(QString destDirectory) {
-    if(model->isEmpty())
+    if(model->isEmpty() || !checkNotInArchive({ selectedPath(), destDirectory }))
         return;
     // pause updates to avoid flicker
     mw->setUpdatesEnabled(false);
@@ -930,7 +945,7 @@ void Core::moveCurrentFile(QString destDirectory) {
 }
 
 void Core::copyCurrentFile(QString destDirectory) {
-    if(model->isEmpty())
+    if(model->isEmpty() || !checkNotInArchive({ destDirectory }))
         return;
     FileOpResult result;
     model->copyFileTo(selectedPath(), destDirectory, false, result);
@@ -1036,6 +1051,9 @@ bool Core::saveFile(const QString &filePath) {
 }
 
 bool Core::saveFile(const QString &filePath, const QString &newPath) {
+    // edited images from an archive can still be saved elsewhere ("Save as")
+    if(!checkNotInArchive({ newPath }))
+        return false;
     if(!model->saveFile(filePath, newPath))
         return false;
     mw->hideSaveOverlay();
@@ -1053,7 +1071,7 @@ void Core::saveCurrentFile() {
 }
 
 void Core::saveCurrentFileAs(QString destPath) {
-    if(model->isEmpty())
+    if(model->isEmpty() || !checkNotInArchive({ destPath }))
         return;
     if(saveFile(selectedPath(), destPath)) {
         mw->showMessageSuccess(tr("File saved"));
@@ -1119,7 +1137,7 @@ void Core::sortBySize() {
 }
 
 void Core::showRenameDialog() {
-    if(model->isEmpty())
+    if(model->isEmpty() || !checkNotInArchive({ selectedPath() }))
         return;
     QFileInfo fi(selectedPath());
     mw->toggleRenameOverlay(fi.fileName());
@@ -1213,6 +1231,10 @@ bool Core::loadPath(QString path) {
         return false;
     if(path.startsWith("file://", Qt::CaseInsensitive))
         path.remove(0, 7);
+    // "D:/pics/comic.zip/page1.jpg" -> file in the unpacked archive
+    path = archives.fromDisplayPath(path);
+    if(ArchiveManager::isArchive(path) && QFileInfo(path).isFile())
+        return openArchive(QFileInfo(path).absoluteFilePath());
 
     stopSlideshow();
     state.delayModel = false;
@@ -1255,13 +1277,91 @@ bool Core::loadPath(QString path) {
 }
 
 bool Core::setDirectory(QString path) {
+    // archive listed as a folder (e.g. when going to the next/prev folder)
+    if(ArchiveManager::isArchive(path) && QFileInfo(path).isFile()) {
+        QString error;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        QString root = archives.open(path, error);
+        QApplication::restoreOverrideCursor();
+        if(root.isEmpty()) {
+            mw->showError(error);
+            return false;
+        }
+        path = skipWrapperDirs(root);
+    }
     if(model->directoryPath() != path) {
         this->reset();
         if(!model->setDirectory(path)) {
-            mw->showError(tr("Could not load folder: ") + path);
+            mw->showError(tr("Could not load folder: ") + displayDirectoryPath(path));
             return false;
         }
-        mw->setDirectoryPath(path);
+        mw->setDirectoryPath(displayDirectoryPath(path));
+    }
+    // delete unpacked archives we have left
+    archives.releaseUnused(path);
+    return true;
+}
+
+// ---------------------------------------------------------------- archives
+
+// archives often contain a single folder with everything inside;
+// open that folder right away instead of showing it alone
+static bool isWrapperDir(const QString &path) {
+    QDir dir(path);
+    return dir.entryList(QDir::Files | QDir::NoDotAndDotDot).isEmpty() &&
+           dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot).count() == 1;
+}
+
+QString Core::skipWrapperDirs(QString path) const {
+    while(isWrapperDir(path))
+        path = path + "/" + QDir(path).entryList(QDir::Dirs | QDir::NoDotAndDotDot).first();
+    return path;
+}
+
+bool Core::openArchive(QString archivePath) {
+    stopSlideshow();
+    if(!setDirectory(archivePath))
+        return false;
+    state.delayModel = false;
+    state.directoryPath = model->directoryPath();
+    if(mw->currentViewMode() == MODE_DOCUMENT && model->fileCount()) {
+        mw->enableDocumentView();
+        return loadFileIndex(0, false, settings->usePreloader());
+    }
+    mw->enableFolderView();
+    return true;
+}
+
+QString Core::displayDirectoryPath(QString path) const {
+    // at the top of an archive (wrapper folders skipped) show just the archive
+    if(navigationDir(path) != path)
+        return navigationDir(path);
+    return archives.toDisplayPath(path);
+}
+
+// The folder whose position among its siblings matters when going up or to
+// the next/prev folder. For the top of an unpacked archive that is the archive
+// file itself, not the temp folder.
+QString Core::navigationDir(QString path) const {
+    QString root = archives.extractRootFor(path);
+    if(root.isEmpty())
+        return path;
+    QString dir = path;
+    while(dir != root) {
+        QString parent = QFileInfo(dir).absolutePath();
+        if(!isWrapperDir(parent))
+            return path;
+        dir = parent;
+    }
+    return archives.archivePathFor(path);
+}
+
+bool Core::checkNotInArchive(const QList<QString> &paths) {
+    for(const auto &path : paths) {
+        if(archives.isInsideArchive(path)) {
+            mw->showError(tr("Files inside an archive are read-only"));
+            return false;
+        }
     }
     return true;
 }
@@ -1289,24 +1389,26 @@ void Core::loadParentDir() {
     if(model->directoryPath().isEmpty() || mw->currentViewMode() != MODE_FOLDERVIEW)
         return;
     stopSlideshow();
-    QFileInfo currentDir(model->directoryPath());
+    QString currentPath = navigationDir(model->directoryPath());
+    QFileInfo currentDir(currentPath);
     QFileInfo parentDir(currentDir.absolutePath());
     if(parentDir.exists() && parentDir.isReadable())
         loadPath(parentDir.absoluteFilePath());
-    folderViewPresenter.selectAndFocus(currentDir.absoluteFilePath());
+    folderViewPresenter.selectAndFocus(ArchiveManager::isArchive(currentPath) ? currentPath : currentDir.absoluteFilePath());
 }
 
 void Core::nextDirectory() {
     if(model->directoryPath().isEmpty() || mw->currentViewMode() != MODE_DOCUMENT)
         return;
     stopSlideshow();
-    QFileInfo currentDir(model->directoryPath());
+    QString currentPath = navigationDir(model->directoryPath());
+    QFileInfo currentDir(currentPath);
     QFileInfo parentDir(currentDir.absolutePath());
     if(parentDir.exists() && parentDir.isReadable()) {
         DirectoryManager dm;
         if(!dm.setDirectory(parentDir.absoluteFilePath()))
             return;
-        QString next = dm.nextOfDir(model->directoryPath());
+        QString next = dm.nextOfDir(currentPath);
         if(!next.isEmpty()) {
             if(!setDirectory(next))
                 return;
@@ -1323,12 +1425,13 @@ void Core::nextDirectory() {
 void Core::prevDirectory(bool selectLast) {
     if(model->directoryPath().isEmpty() || mw->currentViewMode() != MODE_DOCUMENT)
         return;
-    QFileInfo currentDir(model->directoryPath());
+    QString currentPath = navigationDir(model->directoryPath());
+    QFileInfo currentDir(currentPath);
     QFileInfo parentDir(currentDir.absolutePath());
     if(parentDir.exists() && parentDir.isReadable()) {
         DirectoryManager dm;
         dm.setDirectory(parentDir.absoluteFilePath());
-        QString prev = dm.prevOfDir(model->directoryPath());
+        QString prev = dm.prevOfDir(currentPath);
         if(!prev.isEmpty()) {
             if(!setDirectory(prev))
                 return;
@@ -1471,7 +1574,8 @@ void Core::onModelItemReady(std::shared_ptr<Image> img, const QString &path) {
 
 void Core::modelDelayLoad() {
     model->setDirectory(state.directoryPath);
-    mw->setDirectoryPath(state.directoryPath);
+    mw->setDirectoryPath(displayDirectoryPath(state.directoryPath));
+    archives.releaseUnused(state.directoryPath);
     model->updateImage(state.currentFilePath, state.currentImg);
     updateInfoString();
 }

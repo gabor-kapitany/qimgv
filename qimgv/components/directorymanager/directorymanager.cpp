@@ -1,4 +1,5 @@
 #include "directorymanager.h"
+#include "components/archive/archivemanager.h"
 
 namespace fs = std::filesystem;
 
@@ -334,7 +335,9 @@ void DirectoryManager::addEntriesFromDirectory(std::vector<FSEntry> &entryVec, Q
 #endif
         QString path = QString::fromStdString(entry.path().generic_string());
         match = regex.match(name);
-        if(entry.is_directory()) { // this can still throw std::bad_alloc ..
+        // archives are browsable like folders, so they are listed with them
+        bool isArchive = !entry.is_directory() && ArchiveManager::isArchive(name);
+        if(entry.is_directory() || isArchive) { // this can still throw std::bad_alloc ..
             FSEntry newEntry;
             try {
                 newEntry.name = name;
@@ -556,7 +559,7 @@ void DirectoryManager::onFileRemovedExternal(QString fileName) {
 
 void DirectoryManager::onFileAddedExternal(QString fileName) {
     QString fullPath = watcher->watchPath() + "/" + fileName;
-    if(isDir(fullPath))
+    if(isDir(fullPath) || (isFile(fullPath) && ArchiveManager::isArchive(fullPath)))
         insertDirEntry(fullPath);
     else
         insertFileEntry(fullPath);
@@ -565,7 +568,7 @@ void DirectoryManager::onFileAddedExternal(QString fileName) {
 void DirectoryManager::onFileRenamedExternal(QString oldName, QString newName) {
     QString oldPath = watcher->watchPath() + "/" + oldName;
     QString newPath = watcher->watchPath() + "/" + newName;
-    if(isDir(newPath))
+    if(isDir(newPath) || containsDir(oldPath))
         renameDirEntry(oldPath, newName);
     else
         renameFileEntry(oldPath, newName);

@@ -25,6 +25,7 @@ option(EXIV2 "For reading/writing exif tags" ON)
 option(VIDEO_SUPPORT "Enable video support" ON)
 option(OPENCV_SUPPORT "Enable HQ scaling via OpenCV" ON)
 option(KDE_SUPPORT "Support blur when using KDE" OFF)
+option(ARCHIVE_SUPPORT "Browse zip/rar/7z/cbz archives like folders (libarchive)" ON)
 option(USE_QT5 "Build with Qt5 if available" ON)
 
 if(UNIX AND NOT APPLE)
@@ -62,6 +63,10 @@ endif()
 if(EXIV2)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(Exiv2 REQUIRED IMPORTED_TARGET exiv2)
+endif()
+
+if(ARCHIVE_SUPPORT)
+    find_package(LibArchive REQUIRED)
 endif()
 
 if(KDE_SUPPORT)

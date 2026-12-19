@@ -135,7 +135,8 @@ void DirectoryModel::removeFile(const QString &filePath, bool trash, FileOpResul
 }
 
 void DirectoryModel::renameEntry(const QString &oldPath, const QString &newName, bool force, FileOpResult &result) {
-    bool isDir = dirManager.isDir(oldPath);
+    // archives are files on disk but listed as folders
+    bool isDir = dirManager.isDir(oldPath) || dirManager.containsDir(oldPath);
     FileOperations::rename(oldPath, newName, force, result);
     // chew through watcher events so they wont be processed out of order
     qApp->processEvents();
@@ -150,6 +151,8 @@ void DirectoryModel::renameEntry(const QString &oldPath, const QString &newName,
 void DirectoryModel::removeDir(const QString &dirPath, bool trash, bool recursive, FileOpResult &result) {
     if(trash) {
         FileOperations::moveToTrash(dirPath, result);
+    } else if(dirManager.isFile(dirPath)) { // archive
+        FileOperations::removeFile(dirPath, result);
     } else {
         FileOperations::removeDir(dirPath, recursive, result);
     }

@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "components/archive/archivemanager.h"
 
 Settings *settings = nullptr;
 
@@ -326,6 +327,9 @@ QString Settings::supportedFormatsFilter() {
     filters.append("Supported files (");
     for(int i = 0; i < formats.count(); i++)
         filters.append("*." + QString(formats.at(i)) + " ");
+    // archives open like folders
+    for(const auto &ext : ArchiveManager::archiveExtensions())
+        filters.append("*." + ext + " ");
     filters.append(")");
     return filters;
 }
