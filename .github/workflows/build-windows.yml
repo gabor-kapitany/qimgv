@@ -1,0 +1,88 @@
+# Windows build using only MSYS2 packages (UCRT64, Qt 6).
+# The older build-package.yml depends on Qt 5 MSYS2 packages that
+# no longer exist, so it can't build qimgv.exe any more.
+name: Windows build (MSYS2 UCRT64, Qt6)
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/archive-browsing
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          pacboy: >-
+            toolchain:p
+            cmake:p
+            ninja:p
+            pkgconf:p
+            qt6-base:p
+            qt6-svg:p
+            qt6-tools:p
+            qt6-imageformats:p
+            qt6-translations:p
+            kimageformats-qt6:p
+            exiv2:p
+            libarchive:p
+            mpv:p
+            opencv:p
+
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DUSE_QT5=OFF \
+            -DEXIV2=ON \
+            -DARCHIVE_SUPPORT=ON \
+            -DOPENCV_SUPPORT=ON \
+            -DVIDEO_SUPPORT=ON \
+            -DMPV_DIR=/ucrt64
+
+      - name: Build
+        run: ninja -C build
+
+      - name: Package
+        run: |
+          set -e
+          PKG=qimgv-x64
+          rm -rf $PKG && mkdir -p $PKG/plugins
+          cp build/qimgv/qimgv.exe $PKG/
+          cp build/plugins/player_mpv/player_mpv.dll $PKG/plugins/
+          cp -r build/qimgv/translations $PKG/ || true
+          cp /ucrt64/bin/mpv.exe $PKG/ || true
+
+          # Qt runtime + plugins
+          DEPLOY=$(command -v windeployqt6 || command -v windeployqt-qt6 || echo /ucrt64/share/qt6/bin/windeployqt.exe)
+          "$DEPLOY" --release --no-compiler-runtime --dir $PKG $PKG/qimgv.exe
+          mkdir -p $PKG/imageformats
+          for f in /ucrt64/share/qt6/plugins/imageformats/*.dll; do
+            [ -e "$PKG/imageformats/$(basename $f)" ] || cp "$f" $PKG/imageformats/
+          done
+
+          # every MSYS2 dll that anything in the package needs
+          for i in 1 2 3; do
+            find $PKG -name '*.exe' -o -name '*.dll' | while read f; do
+              ldd "$f" | grep -i '/ucrt64/bin/' | awk '{print $3}'
+            done | sort -u | while read dll; do
+              [ -e "$PKG/$(basename $dll)" ] || cp "$dll" $PKG/
+            done
+          done
+
+          mkdir -p $PKG/cache $PKG/conf $PKG/thumbnails
+          cp -r qimgv/distrib/mimedata/data $PKG/ || true
+          ls -la $PKG
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qimgv-x64-${{ github.sha }}
+          path: qimgv-x64
