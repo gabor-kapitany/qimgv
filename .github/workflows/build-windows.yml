@@ -53,7 +53,8 @@ jobs:
 
       - name: Package
         run: |
-          set -e
+          # the msys2 shell may run with -e/pipefail; greps with no match are fine here
+          set +e +o pipefail
           PKG=qimgv-x64
           rm -rf $PKG && mkdir -p $PKG/plugins
           cp build/qimgv/qimgv.exe $PKG/
@@ -87,6 +88,10 @@ jobs:
           mkdir -p $PKG/cache $PKG/conf $PKG/thumbnails
           cp -r qimgv/distrib/mimedata/data $PKG/ || true
           ls -la $PKG
+          echo "dll count: $(ls $PKG/*.dll | wc -l)"
+          # the package must at least contain these
+          test -f $PKG/qimgv.exe && test -f $PKG/Qt6Core.dll && test -f $PKG/plugins/player_mpv.dll \
+            && ls $PKG | grep -qi '^libarchive.*\.dll$'
 
       - uses: actions/upload-artifact@v4
         with:
