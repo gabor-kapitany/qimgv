@@ -1,5 +1,6 @@
 #include "documentinfo.h"
 #include "components/archive/archivemanager.h"
+#include <QFile>
 
 DocumentInfo::DocumentInfo(QString path)
     : mDocumentType(DocumentType::NONE),
@@ -196,8 +197,18 @@ void DocumentInfo::loadExifTags() {
 #ifdef USE_EXIV2
     try {
         std::unique_ptr<Exiv2::Image> image;
-
+#ifdef _WIN32
+        // exiv2 0.28 dropped wide-char paths; read from memory instead so
+        // non-ASCII file names keep working (data must outlive image)
+        QByteArray data;
+        QFile file(fileInfo.filePath());
+        if(fileInfo.size() > 256 * 1024 * 1024 || !file.open(QIODevice::ReadOnly))
+            return;
+        data = file.readAll();
+        image = Exiv2::ImageFactory::open(reinterpret_cast<const Exiv2::byte*>(data.constData()), data.size());
+#else
         image = Exiv2::ImageFactory::open(toStdString(fileInfo.filePath()));
+#endif
 
         assert(image.get() != 0);
         image->readMetadata();
