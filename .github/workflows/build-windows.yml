@@ -29,7 +29,7 @@ jobs:
             qt6-tools:p
             qt6-imageformats:p
             qt6-translations:p
-            kimageformats-qt6:p
+            kimageformats:p
             exiv2:p
             libarchive:p
             mpv:p
