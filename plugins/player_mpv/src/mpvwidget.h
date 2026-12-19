@@ -67,8 +67,8 @@ private:
     mpv_handle *mpv;
     mpv_render_context *mpv_gl = nullptr;
 
-    // mpv renders into this; it is copied to the screen unless we are
-    // holding the previous picture while the next file loads
+    // mpv renders into this instead of the screen while the previous
+    // picture is held (next file still loading)
     std::unique_ptr<QOpenGLFramebufferObject> renderFbo;
     bool holdFrame = false;   // keep showing the previous picture
     bool waitingFirstFrame = false; // frameReady() not sent yet for the current file
