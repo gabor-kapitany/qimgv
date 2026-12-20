@@ -673,6 +673,7 @@ void MW::updateCropPanelData() {
         cropOverlay->setImageDrawRect(viewerWidget->imageRect());
         cropOverlay->setImageScale(viewerWidget->currentScale());
         cropOverlay->setImageRealSize(viewerWidget->sourceSize());
+        cropPanel->restoreLastCrop();
     }
 }
 

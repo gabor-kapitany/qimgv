@@ -26,6 +26,8 @@ public:
     explicit CropPanel(CropOverlay *_overlay, QWidget *parent = nullptr);
     ~CropPanel();
     void setImageRealSize(QSize);
+    // put back the selection (and aspect ratio) of the last crop, if any
+    void restoreLastCrop();
 
 public slots:
     void onSelectionOutsideChange(QRect rect);
@@ -60,4 +62,10 @@ private:
     QRect cropRect;
     CropOverlay *overlay;
     QSize realSize;
+
+private:
+    void rememberCrop(QRect target);
+    QRect lastCrop;           // last cropped area, in image pixels
+    int lastARIndex = 0;      // aspect ratio choice used for it
+    QPointF lastAR;
 };

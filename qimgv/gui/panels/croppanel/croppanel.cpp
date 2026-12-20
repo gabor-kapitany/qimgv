@@ -64,6 +64,36 @@ void CropPanel::setImageRealSize(QSize sz) {
     onAspectRatioSelected();
 }
 
+void CropPanel::rememberCrop(QRect target) {
+    lastCrop = target;
+    lastARIndex = ui->ARcomboBox->currentIndex();
+    lastAR = QPointF(ui->ARX->value(), ui->ARY->value());
+}
+
+void CropPanel::restoreLastCrop() {
+    if(lastCrop.isEmpty() || realSize.isEmpty())
+        return;
+    // a smaller image gets as much of the area as fits
+    QRect target = lastCrop;
+    target.setWidth(qMin(target.width(), realSize.width()));
+    target.setHeight(qMin(target.height(), realSize.height()));
+    target.moveLeft(qBound(0, target.left(), realSize.width() - target.width()));
+    target.moveTop(qBound(0, target.top(), realSize.height() - target.height()));
+    if(lastARIndex) {
+        // custom ratio: set its numbers before selecting it
+        ui->ARX->blockSignals(true);
+        ui->ARY->blockSignals(true);
+        ui->ARX->setValue(lastAR.x());
+        ui->ARY->setValue(lastAR.y());
+        ui->ARX->blockSignals(false);
+        ui->ARY->blockSignals(false);
+        ui->ARcomboBox->setCurrentIndex(lastARIndex);
+        onAspectRatioSelected();
+    }
+    onSelectionOutsideChange(target); // input fields
+    emit selectionChanged(target);    // overlay
+}
+
 void CropPanel::doCropDefaultAction() {
     if(settings->defaultCropAction() == ACTION_CROP)
         doCrop();
@@ -74,8 +104,10 @@ void CropPanel::doCropDefaultAction() {
 void CropPanel::doCrop() {
     QRect target(ui->posX->value(), ui->posY->value(),
                  ui->width->value(), ui->height->value());
-    if(target.width() > 0 && target.height() > 0 && target.size() != realSize)
+    if(target.width() > 0 && target.height() > 0 && target.size() != realSize) {
+        rememberCrop(target);
         emit crop(target);
+    }
     else
         emit cancel();
 }
@@ -83,8 +115,10 @@ void CropPanel::doCrop() {
 void CropPanel::doCropSave() {
     QRect target(ui->posX->value(), ui->posY->value(),
                  ui->width->value(), ui->height->value());
-    if(target.width() > 0 && target.height() > 0 && target.size() != realSize)
+    if(target.width() > 0 && target.height() > 0 && target.size() != realSize) {
+        rememberCrop(target);
         emit cropAndSave(target);
+    }
     else
         emit cancel();
 }
