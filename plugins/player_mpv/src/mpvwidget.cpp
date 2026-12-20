@@ -38,6 +38,13 @@ MpvWidget::MpvWidget(QWidget *parent, Qt::WindowFlags f)
     // Loop video
     setRepeat(true);
 
+    // When a video ends (no looping, e.g. slideshow), stay on its last frame
+    // instead of closing it. Otherwise mpv goes idle and shuts down its video
+    // and audio output, and opening the next video has to start them again,
+    // which makes the last frame stay up noticeably longer than when
+    // switching videos by hand.
+    mpv::qt::set_property(mpv, "keep-open", "yes");
+
     // Unmute
     setMuted(false);
 
@@ -51,6 +58,7 @@ MpvWidget::MpvWidget(QWidget *parent, Qt::WindowFlags f)
     mpv_observe_property(mpv, 0, "duration", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "pause", MPV_FORMAT_FLAG);
+    mpv_observe_property(mpv, 0, "eof-reached", MPV_FORMAT_FLAG);
     mpv_set_wakeup_callback(mpv, wakeup, this);
 }
 
@@ -172,12 +180,16 @@ void MpvWidget::handle_mpv_event(mpv_event *event) {
             if(prop->format == MPV_FORMAT_DOUBLE) {
                 double time = *reinterpret_cast<double*>(prop->data);
                 emit durationChanged(static_cast<int>(time));
-            } else if(prop->format == MPV_FORMAT_NONE) {
-                emit playbackFinished();
             }
+            // (with keep-open, the end of a video is reported by eof-reached,
+            // and a file that fails to play by MPV_EVENT_END_FILE)
         } else if(strcmp(prop->name, "pause") == 0) {
             int mode = *reinterpret_cast<int*>(prop->data);
             emit videoPaused(mode == 1);
+        } else if(strcmp(prop->name, "eof-reached") == 0) {
+            // reached the end and holding the last frame (keep-open)
+            if(prop->format == MPV_FORMAT_FLAG && *reinterpret_cast<int*>(prop->data))
+                emit playbackFinished();
         }
         break;
     }
@@ -188,8 +200,10 @@ void MpvWidget::handle_mpv_event(mpv_event *event) {
         break;
     case MPV_EVENT_END_FILE: {
         mpv_event_end_file *ef = reinterpret_cast<mpv_event_end_file*>(event->data);
-        if(ef && ef->reason == MPV_END_FILE_REASON_ERROR)
+        if(ef && ef->reason == MPV_END_FILE_REASON_ERROR) {
             releaseHeldFrame(); // the new file failed; don't wait for it
+            emit playbackFinished(); // e.g. a slideshow moves on
+        }
         break;
     }
     default: ;
