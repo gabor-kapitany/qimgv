@@ -239,6 +239,10 @@ void MpvWidget::setMuted(bool mode) {
         mpv::qt::set_property(mpv, "mute", "yes");
     else
         mpv::qt::set_property(mpv, "mute", "no");
+    // While muted, don't play the audio track at all: no audio decoding,
+    // and no audio device to open for every video, so switching is quicker.
+    // (Like the --aid option, this stays in effect for the following files.)
+    mpv::qt::set_property(mpv, "aid", mode ? "no" : "auto");
 }
 
 bool MpvWidget::muted() {
