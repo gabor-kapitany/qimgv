@@ -94,6 +94,8 @@ private:
     QTimer slideshowTimer;
 
     void startSlideshowTimer();
+    void restartSlideshowWait();
+    bool restartSlideshowOnDisplay = false;
     void startSlideshow();
     void stopSlideshow();
 

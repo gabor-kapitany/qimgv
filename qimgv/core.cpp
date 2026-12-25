@@ -300,6 +300,7 @@ void Core::startSlideshow() {
 void Core::stopSlideshow() {
     if(slideshow) {
         slideshow = false;
+        restartSlideshowOnDisplay = false;
         mw->setLoopPlayback(true);
         slideshowTimer.stop();
         updateInfoString();
@@ -676,6 +677,8 @@ FileOpResult Core::removeFile(QString filePath, bool trash) {
 }
 
 void Core::onFileRemoved(QString filePath, int index) {
+    if(shuffle)
+        syncRandomizer();
     // no files left
     if(model->isEmpty()) {
         mw->closeImage();
@@ -703,6 +706,8 @@ void Core::onFileRenamed(QString fromPath, int /*indexFrom*/, QString /*toPath*/
 
 void Core::onFileAdded(QString filePath) {
     Q_UNUSED(filePath)
+    if(shuffle)
+        syncRandomizer();
     // update file count
     updateInfoString();
     if(model->fileCount() == 1 && state.currentFilePath == "")
@@ -1451,7 +1456,8 @@ void Core::prevDirectory() {
 void Core::nextImage() {
     if(mw->currentViewMode() == MODE_FOLDERVIEW || (model->isEmpty() && folderEndAction != FOLDER_END_GOTO_ADJACENT))
         return;
-    stopSlideshow();
+    // the slideshow keeps running; it continues from the new file
+    restartSlideshowWait();
     if(shuffle) {
         loadFileIndex(randomizer.next(), true, false);
         return;
@@ -1475,7 +1481,7 @@ void Core::nextImage() {
 void Core::prevImage() {
     if(mw->currentViewMode() == MODE_FOLDERVIEW || (model->isEmpty() && folderEndAction != FOLDER_END_GOTO_ADJACENT))
         return;
-    stopSlideshow();
+    restartSlideshowWait();
     if(shuffle) {
         loadFileIndex(randomizer.prev(), true, false);
         return;
@@ -1518,6 +1524,15 @@ void Core::nextImageSlideshow() {
     startSlideshowTimer();
 }
 
+// Manual next/previous during a slideshow: the new file gets the full
+// slideshow time (images) or plays to its end (videos, animations).
+void Core::restartSlideshowWait() {
+    if(!slideshow)
+        return;
+    slideshowTimer.stop();
+    restartSlideshowOnDisplay = true;
+}
+
 void Core::startSlideshowTimer() {
     // start timer only for static images or single frame gifs
     // for proper gifs and video we get a playbackFinished() signal
@@ -1557,6 +1572,11 @@ void Core::onModelItemReady(std::shared_ptr<Image> img, const QString &path) {
     if(path == state.currentFilePath) {
         state.currentImg = img;
         guiSetImage(img);
+        if(restartSlideshowOnDisplay) {
+            restartSlideshowOnDisplay = false;
+            if(slideshow)
+                startSlideshowTimer();
+        }
         updateInfoString();
         if(state.delayModel) {
             this->showGui();
